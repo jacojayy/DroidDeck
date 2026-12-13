@@ -848,6 +848,18 @@ class SessionService : Service() {
         }
         // Proton builds up to 11.12 report X11 text fields under this name.
         guest.add("BL_LAUNCH_DIR=" + sessionRoot.path)
+        if (SessionState.mode == MODE_RUN && SessionState.program == NoSteamLaunch.PROTON_RUN) {
+            val added = runCatching { NoSteamLaunch.addedGame(this, SessionState.programArgs) }.getOrNull()
+            if (added != null) {
+                val entries = com.droiddeck.launcher.frontend.Trainers.entries(this, added)
+                val file = File(sessionRoot, "trainers.json")
+                if (com.droiddeck.launcher.frontend.Trainers.write(file, entries)) {
+                    guest.add("BL_TRAINERS=" + file.path)
+                    guest.add("BL_TRAINER_GAME=" + added.guestExe)
+                    Log.i(TAG, "trainers: ${entries.size} start after the game")
+                }
+            }
+        }
         GameStorage.effective(this)?.let { guest.add("DD_LIBRARY_LABEL=" + it.label.replace('"', ' ')) }
         if (SessionState.mode == MODE_STEAM && SessionState.steamUi == "desktop") guest.add("DD_STEAM_UI=desktop")
         if (SessionPrefs.desktopAsUser(this)) guest.add("DD_DESKTOP_USER=1")

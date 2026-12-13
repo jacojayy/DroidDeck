@@ -1,0 +1,149 @@
+#!/usr/bin/python3
+"""Starts an added game's trainers, in order, once the game itself is running.
+
+    droiddeck-trainers LIST GAME
+
+LIST is the JSON array the app writes for the session (exe, args, delay, app, dir): every entry is
+a Windows program that joins GAME's Proton prefix through droiddeck-proton-run --attach. Entries
+start in list order; the first waits for GAME's process, and each entry's delay is counted from the
+game's start or from the previous entry. The rest are abandoned when the game is gone.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+RUNNER = "/usr/local/bin/droiddeck-proton-run"
+WAIT_SECONDS = 180
+POLL = 0.5
+
+
+def say(message):
+    print("== trainer: %s" % message, flush=True)
+
+
+def cmdline(pid):
+    try:
+        with open("/proc/%s/cmdline" % pid, "rb") as stream:
+            return stream.read().replace(b"\0", b" ").decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def parent(pid):
+    try:
+        with open("/proc/%s/stat" % pid, "rb") as stream:
+            text = stream.read().decode("utf-8", "replace")
+    except OSError:
+        return 0
+    close = text.rfind(")")
+    if close < 0:
+        return 0
+    fields = text[close + 2:].split()
+    try:
+        return int(fields[1])
+    except (IndexError, ValueError):
+        return 0
+
+
+def launchers():
+    """The session's own processes (proot, env, the session script, us): their argv names the game."""
+    out = set()
+    pid = os.getpid()
+    while pid > 1 and pid not in out:
+        out.add(pid)
+        pid = parent(pid)
+    return out
+
+
+def running(name, skip):
+    if not name:
+        return True
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return False
+    wanted = name.lower()
+    for entry in entries:
+        if entry.isdigit() and int(entry) not in skip and wanted in cmdline(entry).lower():
+            return True
+    return False
+
+
+def wait_for(name, skip, seconds):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if running(name, skip):
+            return True
+        time.sleep(POLL)
+    return running(name, skip)
+
+
+def pause(seconds, name, skip):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if not running(name, skip):
+            return False
+        time.sleep(min(POLL, max(0.05, deadline - time.monotonic())))
+    return running(name, skip)
+
+
+def start(entry):
+    app = str(entry.get("app", ""))
+    program = entry.get("exe") or ""
+    if not (app.isdigit() and 0 < int(app) < 2 ** 32) or not isinstance(program, str) or not program:
+        say("skipping an incomplete entry")
+        return
+    argv = [RUNNER, "--attach", app]
+    directory = entry.get("dir")
+    if isinstance(directory, str) and directory:
+        argv += ["--dir", directory]
+    options = entry.get("args")
+    if isinstance(options, str) and options.strip():
+        argv += ["--options", options]
+    argv += ["--", program]
+    try:
+        subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+        say("started %s" % os.path.basename(program))
+    except OSError as error:
+        say("%s did not start (%s)" % (os.path.basename(program), error))
+
+
+def main(argv):
+    if not argv:
+        say("usage: droiddeck-trainers LIST GAME")
+        return 2
+    game = os.path.basename(argv[1]) if len(argv) > 1 and argv[1] else ""
+    try:
+        with open(argv[0], encoding="utf-8") as stream:
+            entries = json.load(stream)
+    except (OSError, ValueError) as error:
+        say("no trainer list (%s)" % error)
+        return 0
+    if not isinstance(entries, list) or not entries:
+        return 0
+    if not os.access(RUNNER, os.X_OK):
+        say("the Proton runner is missing")
+        return 0
+    skip = launchers()
+    if not wait_for(game, skip, WAIT_SECONDS):
+        say("the game did not start; trainers not started")
+        return 0
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            delay = min(600, max(0, int(entry.get("delay", 10))))
+        except (TypeError, ValueError):
+            delay = 10
+        if delay and not pause(delay, game, skip):
+            say("the game stopped; trainers not started")
+            return 0
+        start(entry)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

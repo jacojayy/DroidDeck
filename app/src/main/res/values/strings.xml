@@ -5109,4 +5109,27 @@
     <string name="power_sleep">Save power while the screen is off</string>
     <string name="power_sleep_hint">With the screen off during a session, clocks drop to their lowest. The fan is left to the device, which stops it on its own. Everything comes back when you wake the device.</string>
     <string name="power_sleep_active">Screen off</string>
+    <string name="trainer_title">Trainers</string>
+    <string name="trainer_none">No trainers. Add one to start it after the game.</string>
+    <string name="trainer_add">Add trainer</string>
+    <string name="trainer_off">Off</string>
+    <string name="trainer_program">Program</string>
+    <string name="trainer_args">Arguments</string>
+    <string name="trainer_delay">Delay</string>
+    <string name="trainer_delay_value">%1$d s after the previous step</string>
+    <string name="trainer_enabled">Run with the game</string>
+    <string name="trainer_move_up">Move up</string>
+    <string name="trainer_move_down">Move down</string>
+    <string name="trainer_remove">Remove trainer</string>
+    <string name="trainer_remove_confirm">Remove trainer?</string>
+    <string name="drawer_page_tasks">Tasks</string>
+    <plurals name="tasks_processes">
+        <item quantity="one">%1$d process</item>
+        <item quantity="other">%1$d processes</item>
+    </plurals>
+    <string name="tasks_empty">No processes are running</string>
+    <string name="tasks_end">End</string>
+    <string name="tasks_system">System</string>
+    <string name="tasks_run">Run program…</string>
+    <string name="tasks_run_title">Run program</string>
 </resources>

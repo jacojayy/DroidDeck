@@ -947,6 +947,9 @@ case $mode in
         3|62) fex=(/usr/local/bin/droiddeck-fex run --mode on --) ;;
       esac
     fi
+    if [ -n "${BL_TRAINERS:-}" ] && [ -f "$BL_TRAINERS" ] && [ -x /usr/local/bin/droiddeck-trainers ]; then
+      /usr/local/bin/droiddeck-trainers "$BL_TRAINERS" "${BL_TRAINER_GAME:-}" &
+    fi
     case ${target,,} in
       *.appimage)
         run_program /usr/local/bin/droiddeck-appimage-exec "$target" "$@"

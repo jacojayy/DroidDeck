@@ -8,6 +8,7 @@ import re
 import os
 import select
 import selectors
+import shlex
 import signal
 import socket
 import struct
@@ -1267,6 +1268,47 @@ def run_exec(req):
             "seconds": round(time.monotonic() - started, 3), "stdout": text("stdout"), "stderr": text("stderr")}
 
 
+def run_launch(req):
+    """The task manager's Run program: one command line, no shell, detached so it outlives the answer."""
+    command = req.get("command")
+    if not isinstance(command, str) or not command.strip() or "\0" in command:
+        raise AgentError("INVALID_REQUEST", "launch needs a command line")
+    try:
+        words = shlex.split(command)
+    except ValueError as error:
+        raise AgentError("INVALID_REQUEST", "the command line could not be split: %s" % error)
+    if not words:
+        raise AgentError("INVALID_REQUEST", "launch needs a command line")
+    app = str(req.get("appId") or "")
+    start = req.get("dir")
+    if app and not (app.isdigit() and 0 < int(app) < 2 ** 32):
+        raise AgentError("INVALID_REQUEST", "appId must be a decimal app id")
+    if start is not None and (not isinstance(start, str) or not os.path.isabs(start)):
+        raise AgentError("INVALID_REQUEST", "dir must be an absolute path")
+    if words[0].lower().endswith((".exe", ".msi")):
+        runner = "/usr/local/bin/droiddeck-proton-run"
+        if not os.access(runner, os.X_OK):
+            raise AgentError("UNAVAILABLE", "this runtime cannot start Windows programs")
+        argv = [runner]
+        if app:
+            argv += ["--attach", app]
+        if isinstance(start, str) and start:
+            argv += ["--dir", start]
+        argv += ["--"] + words
+    else:
+        argv = words
+    log_path = os.path.join(os.environ.get("BL_LAUNCH_DIR") or "/tmp", "launch.log")
+    try:
+        with open(log_path, "ab") as log_file:
+            os.fchmod(log_file.fileno(), 0o600)
+            proc = subprocess.Popen(argv, cwd=start or None, stdin=subprocess.DEVNULL,
+                                    stdout=log_file, stderr=subprocess.STDOUT, start_new_session=True)
+    except OSError as error:
+        raise AgentError("EXEC_FAILED", "%s: %s" % (argv[0], error))
+    log("launch %s (pid %d)" % (argv[0], proc.pid))
+    return {"pid": proc.pid, "program": argv[0]}
+
+
 def request_timeout(req, default):
     try:
         timeout = float(req.get("timeout", default))
@@ -1283,6 +1325,8 @@ def handle(agent_dir, req):
         return {"pid": os.getpid(), "version": VERSION, "displays": displays()}
     if kind == "exec":
         return run_exec(req)
+    if kind == "launch":
+        return run_launch(req)
     if kind == "focus":
         return focus_snapshot()
     if kind == "cdp":
