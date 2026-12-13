@@ -1,0 +1,60 @@
+name: Sign latest APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Build APK run id; empty picks the newest run with a droiddeck-apk artifact
+        required: false
+        default: ''
+      variants:
+        description: JSON array of names from tools/release/variants.txt
+        required: false
+        default: '["standard"]'
+      label:
+        description: Goes in the file names; empty uses the branch and short sha
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  resolve:
+    name: Pick the build
+    runs-on: ubuntu-24.04
+    outputs:
+      run_id: ${{ steps.pick.outputs.run_id }}
+    steps:
+      - name: Find the newest droiddeck-apk artifact
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          if [ -n "$RID" ]; then
+            id=$RID
+          else
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=droiddeck-apk&per_page=100" \
+              --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")] | sort_by(.created_at) | last | .workflow_run.id')
+          fi
+          [ -n "$id" ] && [ "$id" != null ] || { echo "::error::no droiddeck-apk artifact found"; exit 1; }
+          echo "run_id=$id" >> "$GITHUB_OUTPUT"
+          echo "Signing the APK from run $id" >> "$GITHUB_STEP_SUMMARY"
+
+  sign:
+    name: Sign
+    needs: resolve
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/sign.yml
+    with:
+      environment: signing-main
+      variants: ${{ inputs.variants }}
+      run_id: ${{ needs.resolve.outputs.run_id }}
+      label: ${{ inputs.label }}
+      artifact: droiddeck-signed
+    secrets: inherit
