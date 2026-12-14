@@ -285,6 +285,9 @@ if (vitureSdkDir) {
 def stageSessionScripts = tasks.register('stageSessionScripts', Exec) {
     workingDir rootProject.projectDir
     commandLine pythonExecutable, 'tools/release/check_session_assets.py', '--stage'
+    // Staged session scripts are inputs to packaging: when an overlay script changes, this must re-run
+    // rather than serve a cached output, or an old script ships in the APK.
+    outputs.upToDateWhen { false }
 }
 tasks.named('preBuild').configure { dependsOn(stageSessionScripts) }
 

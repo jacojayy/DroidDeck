@@ -2,6 +2,7 @@ from pathlib import Path
 import importlib.util
 import re
 import shutil
+import subprocess
 import sys
 from zipfile import ZipFile
 
@@ -39,6 +40,23 @@ def source_assets(overlay=OVERLAY):
     return result
 
 
+def committed_bytes(path, repository):
+    """The file as the commit records it: a checkout that still holds an older blob for the path, or a
+    working tree written by a stale staged-asset copy, must not be able to pass a check as current."""
+    if repository is None:
+        return path.read_bytes()
+    root = Path(repository).resolve()
+    try:
+        relative = path.resolve().relative_to(root).as_posix()
+    except ValueError:
+        return path.read_bytes()
+    try:
+        return subprocess.run(['git', 'show', 'HEAD:' + relative], cwd=str(root), check=True,
+                              capture_output=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return path.read_bytes()
+
+
 def stage(target=OVERLAY.parents[2] / 'app/src/main', overlay=OVERLAY):
     for source, asset in source_assets(overlay).items():
         path = target / asset
@@ -47,7 +65,7 @@ def stage(target=OVERLAY.parents[2] / 'app/src/main', overlay=OVERLAY):
             shutil.copyfile(source, path)
 
 
-def check(apk, overlay=OVERLAY):
+def check(apk, overlay=OVERLAY, repository=None):
     errors = check_extraction(overlay, SESSION_FILES.read_text()) if overlay == OVERLAY else []
     with ZipFile(apk) as package:
         for source, asset in source_assets(overlay).items():
@@ -56,7 +74,7 @@ def check(apk, overlay=OVERLAY):
             except KeyError:
                 errors.append('missing ' + asset)
                 continue
-            if content != source.read_bytes():
+            if content != committed_bytes(source, repository):
                 errors.append('stale ' + asset)
         if overlay == OVERLAY:
             spec = importlib.util.spec_from_file_location('powervr_fetch',
@@ -76,7 +94,9 @@ if __name__ == '__main__':
     if sys.argv[1:] == ['--stage']:
         stage()
         sys.exit()
-    errors = check(sys.argv[1])
+    apk, *rest = sys.argv[1:]
+    repository = next((Path(item).resolve() for item in rest), None)
+    errors = check(apk, repository=repository)
     if errors:
         sys.exit('\n'.join(errors))
     print('APK session helpers match source')
